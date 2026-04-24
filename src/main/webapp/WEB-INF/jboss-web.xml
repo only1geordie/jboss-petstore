@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jboss-web>
+    <!-- JBoss-specific context + security domain binding.
+         On AWS these bindings will be replaced by ALB routing and
+         Cognito / IAM-based authn. -->
+    <context-root>/order-service</context-root>
+    <security-domain>java:/jaas/acme-ldap-domain</security-domain>
+
+    <!-- Valve that enriches the request with the X-Forwarded-For header
+         set by the on-prem F5 load balancer. Under ALB this is
+         automatic — the valve should be removed. -->
+    <valve>
+        <class-name>org.apache.catalina.valves.RemoteIpValve</class-name>
+        <param>
+            <param-name>remoteIpHeader</param-name>
+            <param-value>x-forwarded-for</param-value>
+        </param>
+    </valve>
+</jboss-web>

@@ -1,0 +1,63 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!--
+  Trimmed JBoss EAP 7.4 standalone.xml — subsystem-relevant blocks only.
+  This file is loaded by the server at startup and pins behaviour to
+  JBoss primitives that don't exist on Fargate:
+
+    * <datasources> with JNDI name java:jboss/datasources/AppDS
+    * <messaging-activemq> with a HornetQ queue (persisted to filesystem)
+    * <mail> session bound to an on-prem Exchange relay
+    * <security-domain> acme-ldap-domain against the corporate LDAP
+
+  Every one of these becomes a migration task.
+-->
+<server xmlns="urn:jboss:domain:15.0">
+  <profile>
+    <subsystem xmlns="urn:jboss:domain:datasources:5.0">
+      <datasources>
+        <datasource jndi-name="java:jboss/datasources/AppDS"
+                    pool-name="AppDS" enabled="true">
+          <connection-url>jdbc:oracle:thin:@//prod-ora.acme.internal:1521/ORDERS</connection-url>
+          <driver>oracle</driver>
+          <security>
+            <user-name>order_svc</user-name>
+            <password>CHANGE_ME_PROD_VAULT</password>
+          </security>
+          <pool>
+            <min-pool-size>5</min-pool-size>
+            <max-pool-size>20</max-pool-size>
+          </pool>
+        </datasource>
+      </datasources>
+    </subsystem>
+
+    <subsystem xmlns="urn:jboss:domain:messaging-activemq:13.0">
+      <server name="default">
+        <jms-queue name="OrderProcessingQueue"
+                   entries="java:/jms/queue/OrderProcessingQueue"/>
+        <jms-queue name="PaymentReplyQueue"
+                   entries="java:/jms/queue/PaymentReplyQueue"/>
+      </server>
+    </subsystem>
+
+    <subsystem xmlns="urn:jboss:domain:mail:4.0">
+      <mail-session name="default" jndi-name="java:jboss/mail/Default">
+        <smtp-server outbound-socket-binding-ref="mail-smtp"/>
+      </mail-session>
+    </subsystem>
+
+    <subsystem xmlns="urn:jboss:domain:elytron:13.0">
+      <security-domains>
+        <security-domain name="acme-ldap-domain" default-realm="LDAPRealm">
+          <realm name="LDAPRealm"/>
+        </security-domain>
+      </security-domains>
+    </subsystem>
+  </profile>
+
+  <socket-binding-group name="standard-sockets" default-interface="public">
+    <outbound-socket-binding name="mail-smtp">
+      <remote-destination host="smtp.corp.acme.internal" port="25"/>
+    </outbound-socket-binding>
+  </socket-binding-group>
+</server>

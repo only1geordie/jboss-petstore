@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<persistence xmlns="http://xmlns.jcp.org/xml/ns/persistence" version="2.1">
+    <persistence-unit name="order-service-pu" transaction-type="JTA">
+        <!-- Binds to the JBoss-managed JNDI datasource declared in
+             standalone.xml. Any migration needs to replace this with a
+             container-env driven connection URL (RDS/Aurora endpoint
+             from Secrets Manager). -->
+        <jta-data-source>java:jboss/datasources/AppDS</jta-data-source>
+
+        <class>com.acme.petshop.entity.Pet</class>
+        <class>com.acme.petshop.entity.Customer</class>
+        <class>com.acme.petshop.entity.OrderLine</class>
+
+        <properties>
+            <property name="eclipselink.target-server" value="JBoss"/>
+            <property name="eclipselink.logging.level" value="FINE"/>
+            <property name="eclipselink.ddl-generation" value="create-or-extend-tables"/>
+        </properties>
+    </persistence-unit>
+</persistence>
