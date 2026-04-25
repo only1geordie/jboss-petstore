@@ -6,7 +6,9 @@ import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.Filters;
 import org.bson.Document;
+import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,8 +17,11 @@ import javax.annotation.PreDestroy;
 import javax.enterprise.context.ApplicationScoped;
 import javax.inject.Inject;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -26,23 +31,29 @@ import java.util.Objects;
  * {@link SecretsManagerMongoUriProvider} — no DSNs in source, no embedded
  * credentials (Security & IAM Policy; Mongo → DocumentDB Migration Guide).
  *
+ * Search is delegated to {@link AuditSearchClient} (Amazon OpenSearch
+ * Service) — DocumentDB has no {@code $text}.
+ *
  * Remaining DocumentDB-incompatible call sites (tracked by separate commits):
- *   • {@code $text} full-text search at {@link #searchPayloads(String)}
  *   • {@code $collStats} pipeline stage at {@link #stats()}
  */
 @ApplicationScoped
 public class MongoAuditStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(MongoAuditStore.class);
+    private static final int DEFAULT_SEARCH_LIMIT = 100;
 
     private final SecretsManagerMongoUriProvider uriProvider;
+    private final AuditSearchClient searchClient;
 
     private MongoClient client;
     private MongoCollection<Document> audit;
 
     @Inject
-    public MongoAuditStore(final SecretsManagerMongoUriProvider uriProvider) {
+    public MongoAuditStore(final SecretsManagerMongoUriProvider uriProvider,
+                           final AuditSearchClient searchClient) {
         this.uriProvider = Objects.requireNonNull(uriProvider, "uriProvider");
+        this.searchClient = Objects.requireNonNull(searchClient, "searchClient");
     }
 
     @PostConstruct
@@ -67,15 +78,50 @@ public class MongoAuditStore {
         LOG.info("{\"event\":\"mongo_audit_store_initialised\",\"database\":\"audit\",\"collection\":\"order_events\",\"driver\":\"mongodb-driver-sync\"}");
     }
 
-    public void record(String event, String payload) {
-        audit.insertOne(new Document("event", event)
+    /**
+     * Dual-write: persists the audit event to DocumentDB (authoritative) and
+     * indexes the searchable fields in OpenSearch under the same {@code _id}.
+     */
+    public void record(final String event, final String payload) {
+        final long ts = System.currentTimeMillis();
+        final Document doc = new Document("event", event)
                 .append("payload", payload)
-                .append("ts", System.currentTimeMillis()));
+                .append("ts", ts);
+        audit.insertOne(doc);
+        final ObjectId id = doc.getObjectId("_id");
+        final String docId = id == null ? null : id.toHexString();
+        if (docId != null) {
+            searchClient.index(docId, event, payload, ts);
+        }
     }
 
-    /** Full-text search across audit payloads — uses {@code $text} which DocumentDB doesn't support. */
-    public List<Document> searchPayloads(String query) {
-        return audit.find(new Document("$text", new Document("$search", query))).into(new java.util.ArrayList<>());
+    /**
+     * Full-text search via OpenSearch (replacement for the legacy {@code $text}
+     * query). OpenSearch returns DocumentDB {@code _id}s ranked by relevance;
+     * the full documents are then hydrated from DocumentDB by {@code _id}
+     * batch lookup. Order is preserved.
+     */
+    public List<Document> searchPayloads(final String query) {
+        final List<String> hitIds = searchClient.search(query, DEFAULT_SEARCH_LIMIT);
+        if (hitIds.isEmpty()) {
+            return List.of();
+        }
+        final List<ObjectId> objectIds = new ArrayList<>(hitIds.size());
+        for (final String hex : hitIds) {
+            objectIds.add(new ObjectId(hex));
+        }
+        final Map<ObjectId, Document> byId = new HashMap<>(hitIds.size());
+        audit.find(Filters.in("_id", objectIds)).into(new ArrayList<>())
+                .forEach(d -> byId.put(d.getObjectId("_id"), d));
+        // Preserve OpenSearch relevance ordering.
+        final List<Document> ordered = new ArrayList<>(hitIds.size());
+        for (final ObjectId oid : objectIds) {
+            final Document hit = byId.get(oid);
+            if (hit != null) {
+                ordered.add(hit);
+            }
+        }
+        return List.copyOf(ordered);
     }
 
     /** Collection size diagnostics — {@code $collStats} is DocumentDB-incompatible. */
