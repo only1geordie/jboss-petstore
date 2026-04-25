@@ -13,31 +13,33 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- Pinned to what's on the current prod EAP node. Several of these
          have known CVEs. The migration to Corretto 17 should also
-         bump to their patched equivalents. -->
-    <jboss.bom.version>7.4.0.GA</jboss.bom.version>
+         bump to their patched equivalents.
+
+         BOM note: production runs licensed Red Hat EAP 7.4. The
+         org.jboss.bom:jboss-eap-javaee8:7.4.0.GA BOM that the
+         original pom.xml imported is only published to Red Hat's
+         private Maven repo; a fresh clone on any machine without
+         RH credentials cannot resolve it. Since every dependency
+         below already carries an explicit version, the BOM import
+         was redundant for *this* project — removed so the build
+         works on a clean checkout against Maven Central alone.
+         The runtime EAP node continues to provide the JEE 7 APIs
+         (javax:javaee-api:7.0 is `provided` scope). -->
     <jackson.version>2.9.8</jackson.version>       <!-- CVE-2019-14540 -->
     <log4j.version>2.14.1</log4j.version>          <!-- CVE-2021-44228 Log4Shell -->
     <snakeyaml.version>1.28</snakeyaml.version>    <!-- CVE-2022-1471 -->
     <mongo.version>3.4.3</mongo.version>           <!-- predates DocumentDB compat layer -->
   </properties>
 
-  <dependencyManagement>
-    <dependencies>
-      <dependency>
-        <groupId>org.jboss.bom</groupId>
-        <artifactId>jboss-eap-javaee8</artifactId>
-        <version>${jboss.bom.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-    </dependencies>
-  </dependencyManagement>
-
   <dependencies>
+    <!-- EAP 7.4 implements Java EE 8, not 7. The original pom.xml had
+         javaee-api:7.0 which predates Bean Validation 2.0 (the @Email
+         annotation Customer.java relies on lives there). Bumped to
+         8.0.1 to match the runtime EAP version actually deployed. -->
     <dependency>
       <groupId>javax</groupId>
       <artifactId>javaee-api</artifactId>
-      <version>7.0</version>
+      <version>8.0.1</version>
       <scope>provided</scope>
     </dependency>
 
