@@ -1,0 +1,32 @@
+# ── Session bootstrap (injected by ContextForge dev-session entrypoint) ──
+# These files are written into /workspace/project on every session start by
+# infrastructure/dev-session/entrypoint.sh (config volume → project volume).
+# They are NOT part of the application source — they're per-session agent
+# scaffolding, regenerated from the dev-session-setup row on every launch.
+# Tracking them would (a) spuriously dirty the tree and break the
+# /apply-recommendations pre-flight, (b) bake session-specific rules into
+# the repo, (c) cause merge conflicts whenever the setup changes.
+.claude/
+.opencode/
+AGENTS.md
+opencode.json
+
+# ── Maven build output ──────────────────────────────────────────────
+target/
+*.jar
+*.war
+*.class
+
+# ── Editor + OS noise ────────────────────────────────────────────────
+.idea/
+.vscode/
+.DS_Store
+*.swp
+*~
+
+# ── Terraform working state (when /scaffold-terraform runs) ─────────
+infrastructure/terraform/.terraform/
+infrastructure/terraform/.terraform.lock.hcl
+infrastructure/terraform/terraform.tfstate
+infrastructure/terraform/terraform.tfstate.backup
+infrastructure/terraform/plan.out
