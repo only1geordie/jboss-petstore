@@ -18,7 +18,6 @@ import javax.enterprise.context.ApplicationScoped;
 import javax.inject.Inject;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,8 +33,9 @@ import java.util.Objects;
  * Search is delegated to {@link AuditSearchClient} (Amazon OpenSearch
  * Service) — DocumentDB has no {@code $text}.
  *
- * Remaining DocumentDB-incompatible call sites (tracked by separate commits):
- *   • {@code $collStats} pipeline stage at {@link #stats()}
+ * Diagnostics ({@link #stats()}) come from {@link CloudWatchAuditStatsClient}
+ * (CloudWatch custom metric emitted by an EventBridge-Scheduler -> Lambda
+ * sampler). DocumentDB has no {@code $collStats}.
  */
 @ApplicationScoped
 public class MongoAuditStore {
@@ -45,15 +45,18 @@ public class MongoAuditStore {
 
     private final SecretsManagerMongoUriProvider uriProvider;
     private final AuditSearchClient searchClient;
+    private final CloudWatchAuditStatsClient statsClient;
 
     private MongoClient client;
     private MongoCollection<Document> audit;
 
     @Inject
     public MongoAuditStore(final SecretsManagerMongoUriProvider uriProvider,
-                           final AuditSearchClient searchClient) {
+                           final AuditSearchClient searchClient,
+                           final CloudWatchAuditStatsClient statsClient) {
         this.uriProvider = Objects.requireNonNull(uriProvider, "uriProvider");
         this.searchClient = Objects.requireNonNull(searchClient, "searchClient");
+        this.statsClient = Objects.requireNonNull(statsClient, "statsClient");
     }
 
     @PostConstruct
@@ -124,10 +127,14 @@ public class MongoAuditStore {
         return List.copyOf(ordered);
     }
 
-    /** Collection size diagnostics — {@code $collStats} is DocumentDB-incompatible. */
-    public Document stats() {
-        return audit.aggregate(Arrays.asList(new Document("$collStats", new Document("latencyStats", new Document("histograms", true)))))
-                    .first();
+    /**
+     * Collection diagnostics. Returns the most recent CloudWatch sample
+     * emitted by the audit-collstats-sampler Lambda, or
+     * {@link java.util.Optional#empty()} if no data point has been published
+     * in the last 15 minutes.
+     */
+    public java.util.Optional<AuditCollectionStats> stats() {
+        return statsClient.latest();
     }
 
     @PreDestroy
