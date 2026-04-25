@@ -5,44 +5,52 @@ import com.mongodb.MongoClientURI;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import org.bson.Document;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.annotation.PostConstruct;
 import javax.annotation.PreDestroy;
 import javax.enterprise.context.ApplicationScoped;
+import javax.inject.Inject;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
- * Audit + session store backed by MongoDB 3.4 on-prem.
+ * Audit + session store backed by MongoDB / DocumentDB.
  *
- * NOT DocumentDB-compatible out of the box:
- *   • uses {@code $text} full-text search  — DocumentDB has no $text
- *   • uses {@code $collStats} pipeline stage — DocumentDB has no $collStats
- *   • uses {@code $regex} on unindexed fields — DocumentDB tolerates but
- *     performs a COLLSCAN every time, unusable at prod volume
+ * Connection URI is resolved at init time from AWS Secrets Manager via
+ * {@link SecretsManagerMongoUriProvider} — no DSNs in source, no embedded
+ * credentials (Security & IAM Policy; Mongo → DocumentDB Migration Guide).
  *
- * Any migration must:
- *   1. Replace $text queries with Atlas Search OR push full-text to OpenSearch.
- *   2. Replace $collStats with a background job that samples metrics.
- *   3. Add compound indexes covering every $regex field.
+ * Remaining DocumentDB-incompatible call sites (tracked by separate commits):
+ *   • {@code $text} full-text search at {@link #searchPayloads(String)}
+ *   • {@code $collStats} pipeline stage at {@link #stats()}
  */
 @ApplicationScoped
 public class MongoAuditStore {
 
+    private static final Logger LOG = LoggerFactory.getLogger(MongoAuditStore.class);
+
+    private final SecretsManagerMongoUriProvider uriProvider;
+
     private MongoClient client;
     private MongoCollection<Document> audit;
 
+    @Inject
+    public MongoAuditStore(final SecretsManagerMongoUriProvider uriProvider) {
+        this.uriProvider = Objects.requireNonNull(uriProvider, "uriProvider");
+    }
+
     @PostConstruct
     void init() {
-        // Connection string lifted from /etc/acme/mongo.conf on the JBoss host.
-        // After migration the URI must come from Secrets Manager.
-        MongoClientURI uri = new MongoClientURI(
-            "mongodb://audit_rw:CHANGE_ME@mongo-primary.acme.internal:27017,mongo-secondary.acme.internal:27017/audit?replicaSet=rs0"
-        );
+        final String resolved = uriProvider.resolveUri();
+        final MongoClientURI uri = new MongoClientURI(resolved);
         client = new MongoClient(uri);
-        MongoDatabase db = client.getDatabase("audit");
+        final MongoDatabase db = client.getDatabase("audit");
         audit = db.getCollection("order_events");
+        LOG.info("{\"event\":\"mongo_audit_store_initialised\",\"database\":\"audit\",\"collection\":\"order_events\"}");
     }
 
     public void record(String event, String payload) {
