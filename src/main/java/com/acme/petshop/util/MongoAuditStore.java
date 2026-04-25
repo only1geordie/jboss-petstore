@@ -1,7 +1,9 @@
 package com.acme.petshop.util;
 
-import com.mongodb.MongoClient;
-import com.mongodb.MongoClientURI;
+import com.mongodb.ConnectionString;
+import com.mongodb.MongoClientSettings;
+import com.mongodb.client.MongoClient;
+import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import org.bson.Document;
@@ -46,11 +48,23 @@ public class MongoAuditStore {
     @PostConstruct
     void init() {
         final String resolved = uriProvider.resolveUri();
-        final MongoClientURI uri = new MongoClientURI(resolved);
-        client = new MongoClient(uri);
+        // DocumentDB requires TLS and retryWrites=false; reject any URI that
+        // does not carry both so a misconfigured secret fails fast at boot
+        // rather than at first write.
+        if (!resolved.contains("tls=true")) {
+            throw new IllegalStateException("docdb URI must include tls=true");
+        }
+        if (!resolved.contains("retryWrites=false")) {
+            throw new IllegalStateException("docdb URI must include retryWrites=false");
+        }
+        final ConnectionString connectionString = new ConnectionString(resolved);
+        final MongoClientSettings settings = MongoClientSettings.builder()
+                .applyConnectionString(connectionString)
+                .build();
+        client = MongoClients.create(settings);
         final MongoDatabase db = client.getDatabase("audit");
         audit = db.getCollection("order_events");
-        LOG.info("{\"event\":\"mongo_audit_store_initialised\",\"database\":\"audit\",\"collection\":\"order_events\"}");
+        LOG.info("{\"event\":\"mongo_audit_store_initialised\",\"database\":\"audit\",\"collection\":\"order_events\",\"driver\":\"mongodb-driver-sync\"}");
     }
 
     public void record(String event, String payload) {
