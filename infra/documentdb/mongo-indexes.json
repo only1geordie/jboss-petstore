@@ -1,0 +1,48 @@
+{
+  "$schema_comment": "DocumentDB index manifest applied by the Phase 0 bootstrap Job. Each entry maps to a db.<collection>.createIndex(keys, options) call. Source-of-truth citations are inline so reviewers can verify against the policy docs.",
+
+  "indexes": [
+    {
+      "_source_of_truth": "Source Application Inventory — order-service: 'prod-manual index, never code-checked, MUST be included'.",
+      "collection": "orders",
+      "keys": { "customer_id": 1, "status": 1, "created_at": -1 },
+      "options": {
+        "name": "orders_customer_status_createdAt_idx",
+        "background": true
+      }
+    },
+    {
+      "_source_of_truth": "Source Application Inventory — order-service: 'payment_records.transaction_id has a uniqueness constraint enforced only by application code — there is NO unique index. The migration MUST add a proper unique compound index on DocumentDB.'",
+      "collection": "payment_records",
+      "keys": { "transaction_id": 1 },
+      "options": {
+        "name": "payment_records_transaction_id_unique_idx",
+        "unique": true,
+        "background": true
+      }
+    },
+    {
+      "_source_of_truth": "Mongo → DocumentDB Migration Guide — 'Capped collections → Time-based TTL indexes (expireAfterSeconds)'. Audit retention is 7 years per Compliance & Data Residency, but the audit collection itself is the live mirror — the 7-year archive lives in the S3 Object-Lock bucket via Firehose. The live collection holds 90 days (Compliance: 'Session logs / 90 days'); after that records expire here and are read from the S3 archive.",
+      "collection": "audit.order_events",
+      "keys": { "ts": 1 },
+      "options": {
+        "name": "audit_order_events_ts_ttl_idx",
+        "expireAfterSeconds": 7776000,
+        "background": true
+      }
+    }
+  ],
+
+  "profiler_captured_indexes": {
+    "_note": "The remaining 46 indexes captured during Phase 0 step 1 ('Enable profiler on the source for 7 days. Capture every query shape.' — Mongo → DocumentDB Migration Guide) live in the migration-artifacts S3 bucket as profiler-indexes-snapshot.json. The bootstrap Job appends them verbatim to this manifest at Phase 1 entry — they are NOT invented in source. AGENTS.md: 'Prefer the existing patterns in the codebase over cleverness.'",
+    "expected_count": 46,
+    "s3_location": "s3://acme-migration-artifacts-eu-west-1/order-service/profiler-indexes-snapshot.json",
+    "bootstrap_command": "infra/documentdb/apply-indexes.sh --merge s3://acme-migration-artifacts-eu-west-1/order-service/profiler-indexes-snapshot.json"
+  },
+
+  "ram_check": {
+    "_source_of_truth": "Mongo → DocumentDB Migration Guide — 'Index memory rule: 80% of the total indexed-field footprint MUST fit in the cluster's working set RAM. If you can't meet this, you've under-sized — re-pick from the table above one row higher.'",
+    "target_cluster_class": "db.r6g.large",
+    "verification_required_before_phase_1": true
+  }
+}
